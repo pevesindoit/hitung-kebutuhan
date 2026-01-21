@@ -1,7 +1,7 @@
 'use client';
 import dynamic from 'next/dynamic';
 import { usePlafonStore } from '@/app/function/usePlafonStore';
-import { RefreshCcw, Box, ArrowDownToLine, Maximize, Layers } from 'lucide-react';
+import { RefreshCcw, Box, ArrowDownToLine, Maximize, Layers, Palette } from 'lucide-react';
 
 // Dynamically import Canvas (No SSR)
 const CanvasEditor = dynamic(() => import('@/app/component/CanvasEditor'), {
@@ -10,7 +10,15 @@ const CanvasEditor = dynamic(() => import('@/app/component/CanvasEditor'), {
 });
 
 export default function PlafonCalculator() {
-  const { calculateMaterials, reset, isClosed, dropDepth, setDropDepth, edgeOffset, setEdgeOffset, ceilingType, setCeilingType, secondEdgeOffset, setSecondEdgeOffset } = usePlafonStore();
+  const {
+    calculateMaterials, reset, isClosed,
+    dropDepth, setDropDepth,
+    edgeOffset, setEdgeOffset,
+    ceilingType, setCeilingType,
+    secondEdgeOffset, setSecondEdgeOffset,
+    primaryColor, secondaryColor, setColors,
+    primaryTexture, secondaryTexture, setTextures
+  } = usePlafonStore();
 
   const results = calculateMaterials();
 
@@ -42,6 +50,93 @@ export default function PlafonCalculator() {
 
           {/* Right Column: Controls & Results */}
           <div className="space-y-6">
+
+            {/* NEW: Color & Texture Visualization Controls */}
+            <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+              <h3 className="font-semibold mb-4 flex items-center gap-2 text-slate-800">
+                <Palette size={20} className="text-sky-600" /> Visualization & Pattern
+              </h3>
+
+              <div className="space-y-4">
+                {/* Level 1 Control */}
+                <div>
+                  <div className="flex justify-between items-center mb-1">
+                    <label className="text-xs font-medium text-slate-500">Level 1 (Main/Border)</label>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] text-slate-400">Color:</span>
+                      <input
+                        type="color"
+                        value={primaryColor}
+                        onChange={(e) => setColors(e.target.value, secondaryColor)}
+                        className="h-6 w-6 rounded cursor-pointer border-none p-0"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Texture Grid */}
+                  <div className="grid grid-cols-8 gap-2 p-2 bg-slate-50 rounded border border-slate-100 max-h-[120px] overflow-y-auto">
+                    <button
+                      onClick={() => setTextures('', secondaryTexture)}
+                      className={`aspect-square rounded border-2 flex items-center justify-center bg-white text-[10px] text-slate-400 ${!primaryTexture ? 'border-sky-500 ring-1 ring-sky-500' : 'border-slate-200 hover:border-slate-300'
+                        }`}
+                    >
+                      None
+                    </button>
+                    {Array.from({ length: 22 }, (_, i) => `${i + 1}.png`).map((tex) => (
+                      <button
+                        key={tex}
+                        onClick={() => setTextures(tex, secondaryTexture)}
+                        className={`aspect-square rounded border-2 bg-cover bg-center transition-all ${primaryTexture === tex ? 'border-sky-500 ring-1 ring-sky-500 scale-105' : 'border-slate-200 hover:border-slate-300'
+                          }`}
+                        style={{ backgroundImage: `url(/texture/${tex})` }}
+                        title={tex}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                {/* Level 2 Control */}
+                <div>
+                  <div className="flex justify-between items-center mb-1">
+                    <label className="text-xs font-medium text-slate-500">Level 2 (Drop/Inner)</label>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] text-slate-400">Color:</span>
+                      <input
+                        type="color"
+                        value={secondaryColor}
+                        onChange={(e) => setColors(primaryColor, e.target.value)}
+                        className="h-6 w-6 rounded cursor-pointer border-none p-0"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Texture Grid */}
+                  <div className="grid grid-cols-8 gap-2 p-2 bg-slate-50 rounded border border-slate-100 max-h-[120px] overflow-y-auto">
+                    <button
+                      onClick={() => setTextures(primaryTexture, '')}
+                      className={`aspect-square rounded border-2 flex items-center justify-center bg-white text-[10px] text-slate-400 ${!secondaryTexture ? 'border-sky-500 ring-1 ring-sky-500' : 'border-slate-200 hover:border-slate-300'
+                        }`}
+                    >
+                      None
+                    </button>
+                    {Array.from({ length: 22 }, (_, i) => `${i + 1}.png`).map((tex) => (
+                      <button
+                        key={tex}
+                        onClick={() => setTextures(primaryTexture, tex)}
+                        className={`aspect-square rounded border-2 bg-cover bg-center transition-all ${secondaryTexture === tex ? 'border-sky-500 ring-1 ring-sky-500 scale-105' : 'border-slate-200 hover:border-slate-300'
+                          }`}
+                        style={{ backgroundImage: `url(/texture/${tex})` }}
+                        title={tex}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-xs text-slate-400 mt-3">
+                Select a texture or color for each ceiling level.
+              </p>
+            </div>
 
             <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
               <h3 className="font-semibold mb-4 flex items-center gap-2">
@@ -154,21 +249,62 @@ export default function PlafonCalculator() {
                     </div>
                   )}
 
+                  {/* SPLIT MATERIAL RESULTS */}
                   <div className="pt-4">
-                    <h4 className="text-sky-400 font-semibold mb-2"> Jumlah Yang Disarankan:</h4>
+                    <h4 className="text-sky-400 font-semibold mb-2">Estimasi Per Material:</h4>
 
-                    <div className="flex justify-between items-center bg-slate-800 p-3 rounded mb-2">
-                      <span>Papan 4 Meter</span>
-                      <span className="text-2xl font-bold">{results.boards4m} <span className="text-sm font-normal text-slate-400">pcs</span></span>
+                    {/* Primary Material */}
+                    <div className="mb-4">
+                      <div className="text-xs text-slate-400 uppercase font-bold mb-1 flex items-center gap-2">
+                        <div className="w-3 h-3 rounded-full border border-white/20"
+                          style={{ backgroundColor: primaryColor, backgroundImage: primaryTexture ? `url(/texture/${primaryTexture})` : 'none', backgroundSize: 'cover' }}
+                        />
+                        Material 1 (Level 1 {ceilingType === 'drop2' && '+ Level 3'})
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="bg-slate-800 p-2 rounded">
+                          <span className="text-xs block text-slate-500">Papan 4m</span>
+                          <span className="text-lg font-bold">{results.primaryUsage.boards4m}</span>
+                        </div>
+                        <div className="bg-slate-800 p-2 rounded">
+                          <span className="text-xs block text-slate-500">Papan 6m</span>
+                          <span className="text-lg font-bold">{results.primaryUsage.boards6m}</span>
+                        </div>
+                      </div>
                     </div>
 
-                    <div className="flex justify-between items-center bg-slate-800 p-3 rounded">
-                      <span>Papan 6 Meter</span>
-                      <span className="text-2xl font-bold">{results.boards6m} <span className="text-sm font-normal text-slate-400">pcs</span></span>
+                    {/* Secondary Material (Only if Drops exist) */}
+                    {ceilingType !== 'flat' && (
+                      <div className="mb-4">
+                        <div className="text-xs text-slate-400 uppercase font-bold mb-1 flex items-center gap-2">
+                          <div className="w-3 h-3 rounded-full border border-white/20"
+                            style={{ backgroundColor: secondaryColor, backgroundImage: secondaryTexture ? `url(/texture/${secondaryTexture})` : 'none', backgroundSize: 'cover' }}
+                          />
+                          Material 2 (Level 2 + Drops)
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="bg-slate-800 p-2 rounded">
+                            <span className="text-xs block text-slate-500">Papan 4m</span>
+                            <span className="text-lg font-bold">{results.secondaryUsage.boards4m}</span>
+                          </div>
+                          <div className="bg-slate-800 p-2 rounded">
+                            <span className="text-xs block text-slate-500">Papan 6m</span>
+                            <span className="text-lg font-bold">{results.secondaryUsage.boards6m}</span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="border-t border-slate-700 pt-3 flex justify-between items-center">
+                      <span className="text-sm font-semibold">Total Boards Needed:</span>
+                      <div className="text-right">
+                        <div className="text-sm"><span className="text-sky-400 font-bold">{results.boards4m}</span> pcs (4m)</div>
+                        <div className="text-sm"><span className="text-sky-400 font-bold">{results.boards6m}</span> pcs (6m)</div>
+                      </div>
                     </div>
 
                     <p className="text-xs text-slate-500 mt-4 text-center">
-                      *Dihitung berdasarkan lebar 20cm. Termasuk estimasi material drop vertical.
+                      *Estimasi kasar berdasarkan rasio luas area.
                     </p>
                   </div>
                 </div>
