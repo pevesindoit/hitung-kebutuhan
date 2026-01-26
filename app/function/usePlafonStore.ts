@@ -28,6 +28,9 @@ interface PlafonState {
   primaryTexture: string;
   secondaryTexture: string;
 
+  // NEW: Direction
+  direction: 'horizontal' | 'vertical';
+
   // Actions
   addPoint: (x: number, y: number) => void;
   updatePoint: (index: number, x: number, y: number) => void;
@@ -38,6 +41,8 @@ interface PlafonState {
   // NEW: Set colors
   setColors: (primary: string, secondary: string) => void;
   setTextures: (primary: string, secondary: string) => void;
+  setDirection: (direction: 'horizontal' | 'vertical') => void;
+  updateEdgeLength: (index: number, newLengthMeters: number) => void;
 
   getOffsetPoints: (offsetOverride?: number) => Point[];
   reset: () => void;
@@ -76,6 +81,7 @@ export const usePlafonStore = create<PlafonState>((set, get) => ({
   secondaryColor: '#e2c7a5',
   primaryTexture: '1.png',
   secondaryTexture: '2.png',
+  direction: 'horizontal',
 
   addPoint: (x, y) =>
     set((state) => {
@@ -102,6 +108,109 @@ export const usePlafonStore = create<PlafonState>((set, get) => ({
   setSecondEdgeOffset: (o) => set({ secondEdgeOffset: o }),
   setColors: (primary, secondary) => set({ primaryColor: primary, secondaryColor: secondary }),
   setTextures: (primary, secondary) => set({ primaryTexture: primary, secondaryTexture: secondary }),
+  setDirection: (d) => set({ direction: d }),
+
+  updateEdgeLength: (index, newLengthMeters) =>
+    set((state) => {
+      const { points, isClosed } = state;
+      if (!isClosed || points.length < 3) return state;
+
+      const p1 = points[index];
+      const p2Index = (index + 1) % points.length;
+      const p2 = points[p2Index];
+
+      // Current vector and length
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const currentLenPx = Math.hypot(dx, dy);
+      const currentLenM = currentLenPx / SCALE;
+
+      if (currentLenM === 0) return state;
+
+      // Calculate difference
+      const newLenPx = newLengthMeters * SCALE;
+      const ratio = newLenPx / currentLenPx;
+
+      // We want to extend the edge p1->p2.
+      // Usually this means moving p2 and everything after it.
+      // Shift Vector
+      const shiftX = dx * (ratio - 1);
+      const shiftY = dy * (ratio - 1);
+
+      const newPoints = [...points];
+
+      // Move p2 and all subsequent points (excluding p1)
+      // To preserve the shape relative to p1-p2, we shift all subsequent vertices.
+      // The last edge connecting back to p0 will change.
+
+      // If we are modifying the last edge (index = len-1), p2 is p0.
+      // Shifting p0 might shift the whole shape or we just move p0?
+      // Let's stick to "Shift p2 and all following indices until length-1".
+      // If index is last, p2 is 0. Moving 0 moves everything... that's just moving the shape.
+      // Actually, standard behavior: Move P2. And move P3..Pn to keep P2-P3.. relationships constant?
+      // Yes, translate the subset [p2, p3... p_last].
+
+      // Logic:
+      // P1 stays fixed.
+      // P2 moves by Shift.
+      // P3 moves by Shift...
+      // ...
+      // P_last moves by Shift.
+      // P0 stays fixed (if P1!=P0).
+
+      // Special case: Closing edge. 
+      // If we change length of P_last -> P0. P1 is P0.
+      // Moving P0 (if it's the start) implies moving the whole polygon if we view P0 as anchor.
+      // But P0 is usually "Start".
+      // Let's assume we move the 'Target' point of the edge.
+      // So for Edge(i): P(i) -> P(i+1). We move P(i+1) and everything "downstream" in the array?
+      // But "downstream" is circular.
+      // Let's define: Move P(i+1)...P(points.length-1).
+      // If i == points.length - 1, P(i+1) is P0. We can't move P0 because it's the anchor?
+      // Or we can move P0, but then we must NOT move P1, P2...
+      // Let's just refuse to edit the last closing edge for simplicity if it complicates "Anchor".
+      // OR: Move P(i+1) and all subsequent points UP TO P(index-1)? No.
+
+      // Simple implementation:
+      // Allow moving P(i+1) through P(length-1).
+      // This works for edges 0, 1, ... length-2.
+      // For edge length-1 (closing loop to 0), we would need to move P0.
+      // But P0 is the start. 
+      // If we move P0, we effectively just rotate/scale the last edge?
+      // Let's try simple shift of [p2Index ... points.length - 1].
+
+      if (index === points.length - 1) {
+        // Editing last edge. Target is P0.
+        // We generally want to keep P0 fixed as origin.
+        // So maybe we move P(n-1) backwards?
+        // i.e. shiftX = -shiftX? 
+        // Let's skip implementing last edge editing for this iteration to ensure stability, 
+        // or try moving P(n-1) in opposite direction.
+
+        // Let's Move P(index) (the start of this edge) "backwards".
+        // Vector P(n-1) -> P0.
+        // Extend it by pushing P(n-1) away from P0.
+        const backShiftX = -shiftX;
+        const backShiftY = -shiftY;
+        newPoints[index] = {
+          x: newPoints[index].x + backShiftX,
+          y: newPoints[index].y + backShiftY
+        };
+        // And we also need to move all previous points? P(n-2)...?
+        // This gets complex geometry-wise.
+        // Let's just support 0 to length-2 (Forward shift) for now.
+        return state;
+      }
+
+      for (let k = p2Index; k < points.length; k++) {
+        newPoints[k] = {
+          x: newPoints[k].x + shiftX,
+          y: newPoints[k].y + shiftY
+        };
+      }
+
+      return { points: newPoints };
+    }),
 
   reset: () => set({ points: [], isClosed: false }),
 
@@ -312,32 +421,40 @@ export const usePlafonStore = create<PlafonState>((set, get) => ({
 
     const widthMeters = (maxX - minX) / SCALE;
     const heightMeters = (maxY - minY) / SCALE;
-    const numRows = Math.ceil(heightMeters / PANEL_WIDTH_METERS);
 
-    // Calculate specific areas for each "Material Type"
-    // Texture 1 (Primary) covers: Level 1 (Border) + Level 3 (Center of Drop 2, if exists)
-    // Texture 2 (Secondary) covers: Level 2 (Inner Ring or Center of Drop 1)
+    const { direction } = get();
+    let numPanelsLine = 0; // "Rows" or "Columns"
+    let lengthPerPanel = 0;
 
-    // Assign Drop Vertical Area to Secondary (usually the drop material itself)
-    // Or split it? Let's assign Drop vert to the distinct "Drop" material (Secondary) for now.
+    if (direction === 'vertical') {
+      // Panels run vertical (Top to Bottom)
+      // Number of lines determined by Width
+      numPanelsLine = Math.ceil(widthMeters / PANEL_WIDTH_METERS);
+      lengthPerPanel = heightMeters;
+    } else {
+      // Horizontal (Default)
+      // Panels run horizontal (Left to Right)
+      // Number of lines determined by Height
+      numPanelsLine = Math.ceil(heightMeters / PANEL_WIDTH_METERS);
+      lengthPerPanel = widthMeters;
+    }
 
-    const primaryMatArea = level1Area + level3Area;
-    const secondaryMatArea = level2Area + dropMaterialArea;
-
-    const totalMatArea = primaryMatArea + secondaryMatArea;
-
-    // Distribute boards based on area ratio
-    // This is an estimation. 
-    // If total coverage (flat) requires X boards, we split X by ratio.
-    // Note: 'totalMatArea' includes vertical drop, which 'widthMeters' calculation doesn't natively account for.
-    // So we should scale the board count up if there's significant drop material.
+    // Reuse "rows" field for "lines count"
+    const numRows = numPanelsLine;
 
     // Base Boards (Flat Footprint Coverage)
     let baseBoards4m = 0;
     let baseBoards6m = 0;
-    if (widthMeters <= 4) baseBoards4m = numRows;
-    else if (widthMeters <= 6) baseBoards6m = numRows;
-    else baseBoards6m = numRows; // Fallback to 6m for large width
+
+    // Check against the LENGTH of the panel needed
+    if (lengthPerPanel <= 4) baseBoards4m = numRows;
+    else if (lengthPerPanel <= 6) baseBoards6m = numRows;
+    else baseBoards6m = numRows; // Fallback to 6m for large spans
+
+    // Calculate specific areas for each "Material Type"
+    const primaryMatArea = level1Area + level3Area;
+    const secondaryMatArea = level2Area + dropMaterialArea;
+    const totalMatArea = primaryMatArea + secondaryMatArea;
 
     // Scaling Factor: (Actual Surface Area / Flat Footprint Area)
     // Avoid division by zero

@@ -8,8 +8,43 @@ const CanvasEditor = () => {
         points, isClosed, addPoint, updatePoint, getOffsetPoints,
         ceilingType, edgeOffset, secondEdgeOffset,
         primaryColor, secondaryColor,
-        primaryTexture, secondaryTexture
+        primaryTexture, secondaryTexture,
+        direction,
+        updateEdgeLength // Add this
     } = usePlafonStore();
+
+    // Interaction State
+    const [editingIndex, setEditingIndex] = React.useState<number | null>(null);
+    const [inputValue, setInputValue] = React.useState<string>("");
+    const inputRef = React.useRef<HTMLInputElement>(null);
+
+    React.useEffect(() => {
+        if (editingIndex !== null && inputRef.current) {
+            inputRef.current.focus();
+        }
+    }, [editingIndex]);
+
+    const handleLabelClick = (index: number, currentLength: string) => {
+        // Prevent editing while dragging points or not closed
+        if (!isClosed) return;
+        setEditingIndex(index);
+        setInputValue(currentLength);
+    };
+
+    const handleInputCommit = () => {
+        if (editingIndex !== null) {
+            const val = parseFloat(inputValue);
+            if (!isNaN(val) && val > 0) {
+                updateEdgeLength(editingIndex, val);
+            }
+            setEditingIndex(null);
+        }
+    };
+
+    const handleKeyDown = (e: React.KeyboardEvent) => {
+        if (e.key === 'Enter') handleInputCommit();
+        if (e.key === 'Escape') setEditingIndex(null);
+    };
 
     // const SCALE = 50; // Imported from store
     const SNAP_THRESHOLD = 20; // Pixels to snap
@@ -84,27 +119,47 @@ const CanvasEditor = () => {
         if (!isClosed || bounds.height === 0) return null;
 
         const planks = [];
-        const numRows = Math.ceil(bounds.height / panelHeightPx);
 
-        for (let i = 0; i < numRows; i++) {
-            const yPos = bounds.minY + (i * panelHeightPx);
-
-            planks.push(
-                <Rect
-                    key={`plank-${i}`}
-                    x={bounds.minX - 10}
-                    y={yPos}
-                    width={bounds.width + 20}
-                    height={panelHeightPx}
-                    fill="transparent"
-                    stroke="#cbd5e1" // Slate 300 - subtle line
-                    strokeWidth={0.5}
-                    opacity={0.3} // Made even subtler to show texture better
-                />
-            );
+        if (direction === 'horizontal') {
+            const numRows = Math.ceil(bounds.height / panelHeightPx);
+            for (let i = 0; i < numRows; i++) {
+                const yPos = bounds.minY + (i * panelHeightPx);
+                planks.push(
+                    <Rect
+                        key={`plank-h-${i}`}
+                        x={bounds.minX - 10}
+                        y={yPos}
+                        width={bounds.width + 20}
+                        height={panelHeightPx}
+                        fill="transparent"
+                        stroke="#cbd5e1"
+                        strokeWidth={0.5}
+                        opacity={0.3}
+                    />
+                );
+            }
+        } else {
+            // Vertical - Columns
+            const numCols = Math.ceil(bounds.width / panelHeightPx);
+            for (let i = 0; i < numCols; i++) {
+                const xPos = bounds.minX + (i * panelHeightPx);
+                planks.push(
+                    <Rect
+                        key={`plank-v-${i}`}
+                        x={xPos}
+                        y={bounds.minY - 10}
+                        width={panelHeightPx}
+                        height={bounds.height + 20}
+                        fill="transparent"
+                        stroke="#cbd5e1"
+                        strokeWidth={0.5}
+                        opacity={0.3}
+                    />
+                );
+            }
         }
         return planks;
-    }, [isClosed, bounds, panelHeightPx]);
+    }, [isClosed, bounds, panelHeightPx, direction]);
 
     // Inner points calculation
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -162,7 +217,7 @@ const CanvasEditor = () => {
     };
 
     return (
-        <div className="border-2 border-slate-200 rounded-lg overflow-hidden bg-white shadow-inner">
+        <div className="relative border-2 border-slate-200 rounded-lg overflow-hidden bg-white shadow-inner">
             <Stage
                 width={800}
                 height={600}
@@ -184,8 +239,8 @@ const CanvasEditor = () => {
                                 fillPatternImage={primaryTexData?.img || undefined}
                                 fillPatternRepeat="repeat"
                                 fillPatternScale={primaryScale}
-                                fillPatternRotation={90} // Rotated 90 degrees for horizontal look
-                                fillPatternY={bounds.minY} // Align pattern with planks
+                                fillPatternRotation={direction === 'horizontal' ? 90 : 0}
+                                fillPatternY={bounds.minY}
                                 closed={true}
                                 strokeEnabled={false}
                             />
@@ -198,7 +253,7 @@ const CanvasEditor = () => {
                                     fillPatternImage={secondaryTexData?.img || undefined}
                                     fillPatternRepeat="repeat"
                                     fillPatternScale={secondaryScale}
-                                    fillPatternRotation={90} // Rotated 90 degrees
+                                    fillPatternRotation={direction === 'horizontal' ? 90 : 0}
                                     fillPatternY={bounds.minY}
                                     closed={true}
                                     strokeEnabled={false}
@@ -213,7 +268,7 @@ const CanvasEditor = () => {
                                     fillPatternImage={primaryTexData?.img || undefined}
                                     fillPatternRepeat="repeat"
                                     fillPatternScale={primaryScale}
-                                    fillPatternRotation={90} // Rotated 90 degrees
+                                    fillPatternRotation={direction === 'horizontal' ? 90 : 0}
                                     fillPatternY={bounds.minY}
                                     closed={true}
                                     strokeEnabled={false}
@@ -271,20 +326,49 @@ const CanvasEditor = () => {
                         const lengthPx = Math.hypot(nextPoint.x - point.x, nextPoint.y - point.y);
                         const lengthM = (lengthPx / SCALE).toFixed(2);
 
+                        // If editing this index, don't show text, show input overlay (but input is DOM, so maybe show faint text or nothing)
+                        const isEditing = editingIndex === i;
+
                         return (
                             <React.Fragment key={`label-${i}`}>
-                                <Text
-                                    x={midX}
-                                    y={midY}
-                                    text={`${lengthM}m`}
-                                    fontSize={12}
-                                    fill="#475569"
-                                    align="center"
-                                    verticalAlign="middle"
-                                    offsetX={20} // Simple centering offset
-                                    offsetY={10}
-                                    fontStyle="bold"
-                                />
+                                {!isEditing && (
+                                    <Group
+                                        onClick={() => handleLabelClick(i, lengthM)}
+                                        onTap={() => handleLabelClick(i, lengthM)}
+                                        onMouseEnter={() => {
+                                            const container = document.body;
+                                            if (container) container.style.cursor = "text";
+                                        }}
+                                        onMouseLeave={() => {
+                                            const container = document.body;
+                                            if (container) container.style.cursor = "default";
+                                        }}
+                                    >
+                                        {/* Background for easier clicking */}
+                                        <Rect
+                                            x={midX - 25}
+                                            y={midY - 12}
+                                            width={50}
+                                            height={24}
+                                            fill="rgba(255, 255, 255, 0.8)"
+                                            cornerRadius={4}
+                                            stroke={isClosed ? "#cbd5e1" : "transparent"} // Show hint it's interactive
+                                            strokeWidth={1}
+                                        />
+                                        <Text
+                                            x={midX}
+                                            y={midY}
+                                            text={`${lengthM}m`}
+                                            fontSize={12}
+                                            fill="#0f172a"
+                                            align="center"
+                                            verticalAlign="middle"
+                                            offsetX={20}
+                                            offsetY={6}
+                                            fontStyle="bold"
+                                        />
+                                    </Group>
+                                )}
                             </React.Fragment>
                         );
                     })}
@@ -313,6 +397,33 @@ const CanvasEditor = () => {
                     ))}
                 </Layer>
             </Stage>
+
+            {/* DOM Overlay for Input */}
+            {editingIndex !== null && points.length > editingIndex && (
+                (() => {
+                    const p1 = points[editingIndex];
+                    const p2 = points[(editingIndex + 1) % points.length];
+                    const midX = (p1.x + p2.x) / 2;
+                    const midY = (p1.y + p2.y) / 2;
+
+                    return (
+                        <input
+                            ref={inputRef}
+                            type="number"
+                            step="0.01"
+                            value={inputValue}
+                            onChange={(e) => setInputValue(e.target.value)}
+                            onBlur={handleInputCommit}
+                            onKeyDown={handleKeyDown}
+                            className="absolute z-10 w-20 px-1 py-0.5 text-sm font-bold text-center border border-sky-500 rounded shadow-md outline-none"
+                            style={{
+                                left: midX - 40 + 'px', // half width offset
+                                top: midY - 12 + 'px',  // half height offset
+                            }}
+                        />
+                    );
+                })()
+            )}
         </div>
     );
 };

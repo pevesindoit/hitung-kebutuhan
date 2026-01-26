@@ -1,7 +1,7 @@
 'use client';
 import dynamic from 'next/dynamic';
 import { usePlafonStore } from '@/app/function/usePlafonStore';
-import { RefreshCcw, Box, ArrowDownToLine, Maximize, Layers, Palette } from 'lucide-react';
+import { RefreshCcw, Box, ArrowDownToLine, Maximize, Layers, Palette, ArrowRightLeft } from 'lucide-react';
 
 // Dynamically import Canvas (No SSR)
 const CanvasEditor = dynamic(() => import('@/app/component/CanvasEditor'), {
@@ -17,7 +17,8 @@ export default function PlafonCalculator() {
     ceilingType, setCeilingType,
     secondEdgeOffset, setSecondEdgeOffset,
     primaryColor, secondaryColor, setColors,
-    primaryTexture, secondaryTexture, setTextures
+    primaryTexture, secondaryTexture, setTextures,
+    direction, setDirection
   } = usePlafonStore();
 
   const results = calculateMaterials();
@@ -58,6 +59,30 @@ export default function PlafonCalculator() {
               </h3>
 
               <div className="space-y-4">
+                {/* Direction Control */}
+                <div>
+                  <label className="text-xs font-medium text-slate-500 mb-2 block">Panel Direction</label>
+                  <div className="flex p-1 bg-slate-100 rounded-lg">
+                    <button
+                      onClick={() => setDirection('horizontal')}
+                      className={`flex-1 py-1.5 px-3 rounded text-xs font-medium transition-all ${direction === 'horizontal'
+                        ? 'bg-white shadow text-slate-800'
+                        : 'text-slate-500 hover:text-slate-700'
+                        }`}
+                    >
+                      Horizontal
+                    </button>
+                    <button
+                      onClick={() => setDirection('vertical')}
+                      className={`flex-1 py-1.5 px-3 rounded text-xs font-medium transition-all ${direction === 'vertical'
+                        ? 'bg-white shadow text-slate-800'
+                        : 'text-slate-500 hover:text-slate-700'
+                        }`}
+                    >
+                      Vertical
+                    </button>
+                  </div>
+                </div>
                 {/* Level 1 Control */}
                 <div>
                   <div className="flex justify-between items-center mb-1">
