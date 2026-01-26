@@ -1,8 +1,8 @@
 import { create } from "zustand";
 
 // Constants
-const PANEL_WIDTH = 0.2; // 20cm in meters
-const SCALE = 50; // 50 pixels = 1 meter (Calibration)
+export const PANEL_WIDTH_METERS = 0.2; // 20cm in meters
+export const SCALE = 50; // 50 pixels = 1 meter (Calibration)
 
 interface Point {
   x: number;
@@ -21,6 +21,13 @@ interface PlafonState {
   ceilingType: CeilingType;
   secondEdgeOffset: number; // For Drop 2
 
+  // NEW: Colors
+  primaryColor: string;
+
+  secondaryColor: string;
+  primaryTexture: string;
+  secondaryTexture: string;
+
   // Actions
   addPoint: (x: number, y: number) => void;
   updatePoint: (index: number, x: number, y: number) => void;
@@ -28,6 +35,9 @@ interface PlafonState {
   setEdgeOffset: (offset: number) => void;
   setCeilingType: (type: CeilingType) => void;
   setSecondEdgeOffset: (offset: number) => void;
+  // NEW: Set colors
+  setColors: (primary: string, secondary: string) => void;
+  setTextures: (primary: string, secondary: string) => void;
 
   getOffsetPoints: (offsetOverride?: number) => Point[];
   reset: () => void;
@@ -45,6 +55,10 @@ interface PlafonState {
     level1Area: number; // Main/Border
     level2Area: number; // Middle (if Drop 2)
     level3Area: number; // Center
+
+    // Consolidated Material Needs
+    primaryUsage: { area: number, boards4m: number, boards6m: number };
+    secondaryUsage: { area: number, boards4m: number, boards6m: number };
   };
 }
 
@@ -55,6 +69,13 @@ export const usePlafonStore = create<PlafonState>((set, get) => ({
   edgeOffset: 0.60,
   ceilingType: 'drop1', // Default to Drop 1 as per current visual
   secondEdgeOffset: 0.40,
+
+  // NEW Defaults: White and a light wood color
+  primaryColor: '#ffffff',
+
+  secondaryColor: '#e2c7a5',
+  primaryTexture: '1.png',
+  secondaryTexture: '2.png',
 
   addPoint: (x, y) =>
     set((state) => {
@@ -79,6 +100,8 @@ export const usePlafonStore = create<PlafonState>((set, get) => ({
   setEdgeOffset: (o) => set({ edgeOffset: o }),
   setCeilingType: (t) => set({ ceilingType: t }),
   setSecondEdgeOffset: (o) => set({ secondEdgeOffset: o }),
+  setColors: (primary, secondary) => set({ primaryColor: primary, secondaryColor: secondary }),
+  setTextures: (primary, secondary) => set({ primaryTexture: primary, secondaryTexture: secondary }),
 
   reset: () => set({ points: [], isClosed: false }),
 
@@ -215,6 +238,8 @@ export const usePlafonStore = create<PlafonState>((set, get) => ({
         level1Area: 0,
         level2Area: 0,
         level3Area: 0,
+        primaryUsage: { area: 0, boards4m: 0, boards6m: 0 },
+        secondaryUsage: { area: 0, boards4m: 0, boards6m: 0 }
       };
 
     const getArea = (pts: Point[]) => {
@@ -287,29 +312,68 @@ export const usePlafonStore = create<PlafonState>((set, get) => ({
 
     const widthMeters = (maxX - minX) / SCALE;
     const heightMeters = (maxY - minY) / SCALE;
-    const numRows = Math.ceil(heightMeters / PANEL_WIDTH);
+    const numRows = Math.ceil(heightMeters / PANEL_WIDTH_METERS);
 
-    let boards4m = 0;
-    let boards6m = 0;
+    // Calculate specific areas for each "Material Type"
+    // Texture 1 (Primary) covers: Level 1 (Border) + Level 3 (Center of Drop 2, if exists)
+    // Texture 2 (Secondary) covers: Level 2 (Inner Ring or Center of Drop 1)
 
-    if (widthMeters <= 4) {
-      boards4m = numRows;
-    } else if (widthMeters <= 6) {
-      boards6m = numRows;
-    } else {
-      boards6m = numRows;
-    }
+    // Assign Drop Vertical Area to Secondary (usually the drop material itself)
+    // Or split it? Let's assign Drop vert to the distinct "Drop" material (Secondary) for now.
+
+    const primaryMatArea = level1Area + level3Area;
+    const secondaryMatArea = level2Area + dropMaterialArea;
+
+    const totalMatArea = primaryMatArea + secondaryMatArea;
+
+    // Distribute boards based on area ratio
+    // This is an estimation. 
+    // If total coverage (flat) requires X boards, we split X by ratio.
+    // Note: 'totalMatArea' includes vertical drop, which 'widthMeters' calculation doesn't natively account for.
+    // So we should scale the board count up if there's significant drop material.
+
+    // Base Boards (Flat Footprint Coverage)
+    let baseBoards4m = 0;
+    let baseBoards6m = 0;
+    if (widthMeters <= 4) baseBoards4m = numRows;
+    else if (widthMeters <= 6) baseBoards6m = numRows;
+    else baseBoards6m = numRows; // Fallback to 6m for large width
+
+    // Scaling Factor: (Actual Surface Area / Flat Footprint Area)
+    // Avoid division by zero
+    const footprintArea = totalArea || 1;
+    const verticalFactor = (totalArea + dropMaterialArea) / footprintArea;
+
+    // Adjust total boards needed to account for vertical drops
+    const totalBoards4m = Math.ceil(baseBoards4m * verticalFactor);
+    const totalBoards6m = Math.ceil(baseBoards6m * verticalFactor);
+
+    // Now split by Primary vs Secondary Area ratio
+    const totalSurfaceArea = primaryMatArea + secondaryMatArea;
+    const primaryRatio = totalSurfaceArea > 0 ? primaryMatArea / totalSurfaceArea : 1;
+    const secondaryRatio = totalSurfaceArea > 0 ? secondaryMatArea / totalSurfaceArea : 0;
 
     return {
       area: totalArea,
       perimeter: getPerim(points),
       rows: numRows,
-      boards4m,
-      boards6m,
+      boards4m: totalBoards4m,
+      boards6m: totalBoards6m,
       dropMaterialArea,
       level1Area,
       level2Area,
-      level3Area
+      level3Area,
+      primaryUsage: {
+        area: primaryMatArea,
+        boards4m: Math.ceil(totalBoards4m * primaryRatio),
+        boards6m: Math.ceil(totalBoards6m * primaryRatio)
+      },
+      secondaryUsage: {
+        area: secondaryMatArea,
+        boards4m: Math.ceil(totalBoards4m * secondaryRatio),
+        boards6m: Math.ceil(totalBoards6m * secondaryRatio)
+      }
     };
   },
 }));
+
